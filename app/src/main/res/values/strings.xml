@@ -12,12 +12,19 @@
     <string name="password">密码</string>
     <string name="save">保存</string>
     <string name="rtsp_address">RTSP 地址：%1$s</string>
+    <string name="online_clients">在线客户端数量：%1$d</string>
+    <string name="picture_adjust">画面调整</string>
+    <string name="rotate">旋转：0°</string>
+    <string name="rotate_fmt">旋转：%1$d°</string>
+    <string name="mirror">水平镜像</string>
+    <string name="live_preview">摄像头画面</string>
     <string name="permission_needed">需要摄像头权限</string>
-    <string name="h265_unsupported">设备不支持 H265 编码</string>
+    <string name="h265_unsupported">设备不支持所选视频编码</string>
 
     <string name="rtsp_settings">RTSP 服务设置</string>
     <string name="camera_settings">摄像头设置</string>
     <string name="camera_device">摄像头</string>
+    <string name="codec">视频编码</string>
     <string name="resolution">分辨率</string>
     <string name="fps">帧率</string>
     <string name="bitrate">码率</string>
@@ -25,6 +32,14 @@
     <string name="auto_skip_black">自动跳过无画面摄像头</string>
     <string name="saved_restart_hint">已保存</string>
 
+    <string-array name="codec_entries">
+        <item>H.265 / HEVC</item>
+        <item>H.264 / AVC</item>
+    </string-array>
+    <string-array name="codec_values">
+        <item>h265</item>
+        <item>h264</item>
+    </string-array>
     <string-array name="resolution_entries">
         <item>640x480</item>
         <item>960x540</item>

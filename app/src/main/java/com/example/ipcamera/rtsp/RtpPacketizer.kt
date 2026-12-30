@@ -3,14 +3,15 @@ package com.example.ipcamera.rtsp
 import kotlin.math.min
 
 /**
- * 把 MediaCodec 输出的 H265 数据（4 字节长度前缀或 Annex-B）打包成 RTP 包。
- * 遵循 RFC 7798：Single NAL Unit Packet 与 FU (Fragmentation Unit)。
+ * 把 MediaCodec 输出的视频帧（4 字节长度前缀或 Annex-B）打包成 RTP 包。
+ * H265 遵循 RFC 7798，H264 遵循 RFC 6184。
  */
-class RtpPacketizer(private val mtu: Int = 1200) {
+class RtpPacketizer(private val codec: String = "h265", private val mtu: Int = 1200) {
     companion object {
-        private const val PT_H265 = 96
+        private const val PT = 96
     }
 
+    private val isH264 = codec.equals("h264", true)
     private var seq = (Math.random() * 65536).toInt() and 0xffff
     private val ssrc = (Math.random() * 4294967295L).toLong()
 
@@ -36,7 +37,27 @@ class RtpPacketizer(private val mtu: Int = 1200) {
         val result = mutableListOf<ByteArray>()
         if (nal.size <= mtu) {
             result.add(buildRtp(nal, ts))
+            return result
+        }
+        if (isH264) {
+            // RFC 6184 FU-A
+            val nalType = nal[0].toInt() and 0x1f
+            val indicator = ((nal[0].toInt() and 0xe0) or 28).toByte()
+            val maxFrag = mtu - 2
+            var offset = 1
+            var first = true
+            while (offset < nal.size) {
+                val len = min(maxFrag, nal.size - offset)
+                val frag = nal.copyOfRange(offset, offset + len)
+                val lastFrag = offset + len >= nal.size
+                val fuHeader = (((if (first) 1 else 0) shl 7) or
+                        ((if (lastFrag) 1 else 0) shl 6) or nalType).toByte()
+                result.add(buildRtp(byteArrayOf(indicator, fuHeader) + frag, ts))
+                offset += len
+                first = false
+            }
         } else {
+            // RFC 7798 FU
             val nalType = (nal[0].toInt() shr 1) and 0x3f
             val payloadHdr0 = ((nal[0].toInt() and 0x81) or (49 shl 1)).toByte()
             val payloadHdr1 = nal[1]
@@ -61,7 +82,7 @@ class RtpPacketizer(private val mtu: Int = 1200) {
     private fun buildRtp(payload: ByteArray, ts: Long): ByteArray {
         val header = ByteArray(12)
         header[0] = 0x80.toByte()
-        header[1] = PT_H265.toByte()
+        header[1] = PT.toByte()
         seq = (seq + 1) and 0xffff
         header[2] = (seq shr 8).toByte()
         header[3] = seq.toByte()

@@ -18,18 +18,20 @@ import android.util.Base64
 import android.util.Log
 
 /**
- * 极简 RTSP 服务器：支持 Basic/Digest 认证、TCP interleaved 与 UDP 传输、H265 RTP 推流。
+ * 极简 RTSP 服务器：支持 Basic/Digest 认证、TCP interleaved 与 UDP 传输、H265/H264 RTP 推流。
  */
 class RtspServer(
     private val port: Int,
     private val username: String,
-    private val password: String
+    private val password: String,
+    private val codec: String = "h265"
 ) {
     private val tag = "RtspServer"
+    private val isH264 = codec.equals("h264", true)
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
     private val sessions = CopyOnWriteArrayList<ClientSession>()
-    private val packetizer = RtpPacketizer()
+    private val packetizer = RtpPacketizer(codec)
     private var vps: ByteArray? = null
     private var sps: ByteArray? = null
     private var pps: ByteArray? = null
@@ -73,6 +75,9 @@ class RtspServer(
 
     fun hasClients(): Boolean = sessions.any { it.isPlaying() }
 
+    /** 当前正在拉流的客户端数量。 */
+    fun clientCount(): Int = sessions.count { it.isPlaying() }
+
     fun onH265Frame(data: ByteArray, timestampUs: Long) {
         if (sessions.isEmpty()) return
         lastTimestamp = timestampUs * 9 / 100
@@ -84,7 +89,7 @@ class RtspServer(
         }
     }
 
-    /** 关键帧前插入 VPS/SPS/PPS，保证迟到客户端和中途加入的客户端能解码。 */
+    /** 关键帧前插入 VPS/SPS/PPS（H264 为 SPS/PPS），保证迟到客户端和中途加入的客户端能解码。 */
     private fun withParameterSets(data: ByteArray): ByteArray {
         val sets = listOfNotNull(vps, sps, pps)
         if (sets.isEmpty() || !hasIdr(data)) return data
@@ -103,6 +108,10 @@ class RtspServer(
         return prefix + data
     }
 
+    private fun isIdrByte(b: Byte): Boolean =
+        if (isH264) (b.toInt() and 0x1f) == 5
+        else ((b.toInt() shr 1) and 0x3f).let { it == 19 || it == 20 || it == 21 }
+
     private fun hasIdr(data: ByteArray): Boolean {
         var i = 0
         while (i + 5 <= data.size) {
@@ -111,14 +120,12 @@ class RtspServer(
                     ((data[i + 2].toInt() and 0xff) shl 8) or
                     (data[i + 3].toInt() and 0xff)
             if (len <= 0 || i + 4 + len > data.size) break
-            val t = (data[i + 4].toInt() shr 1) and 0x3f
-            if (t == 19 || t == 20 || t == 21) return true
+            if (isIdrByte(data[i + 4])) return true
             i += 4 + len
         }
         for (j in 0 until data.size - 4) {
             if (data[j] == 0.toByte() && data[j + 1] == 0.toByte() && data[j + 2] == 1.toByte()) {
-                val t = (data[j + 3].toInt() shr 1) and 0x3f
-                if (t == 19 || t == 20 || t == 21) return true
+                if (isIdrByte(data[j + 3])) return true
             }
         }
         return false
@@ -408,25 +415,38 @@ class RtspServer(
 
         private fun buildSdp(uri: String): String {
             fun b64(b: ByteArray?) = if (b == null || b.isEmpty()) "" else Base64.encodeToString(b, Base64.NO_WRAP)
-            val fmtp = buildString {
-                append("profile-id=1;tier-flag=0;")
-                val v = b64(vps); val s = b64(sps); val p = b64(pps)
-                if (v.isNotEmpty()) append("sprop-vps=$v;")
-                if (s.isNotEmpty()) append("sprop-sps=$s;")
-                if (p.isNotEmpty()) append("sprop-pps=$p;")
-            }.trimEnd(';')
-
             val host = try { socket.localAddress.hostAddress } catch (e: Exception) { null } ?: "127.0.0.1"
             val control = if (uri.endsWith("/")) "${uri}track1" else "$uri/track1"
+            val rtpmap: String
+            val fmtp: String
+            if (isH264) {
+                rtpmap = "H264/90000"
+                val s = b64(sps)
+                val p = b64(pps)
+                fmtp = buildString {
+                    append("packetization-mode=1")
+                    if (s.isNotEmpty()) append(";sprop-parameter-sets=$s")
+                    if (p.isNotEmpty()) append(",$p")
+                }
+            } else {
+                rtpmap = "H265/90000"
+                fmtp = buildString {
+                    append("profile-id=1;tier-flag=0;")
+                    val v = b64(vps); val s = b64(sps); val p = b64(pps)
+                    if (v.isNotEmpty()) append("sprop-vps=$v;")
+                    if (s.isNotEmpty()) append("sprop-sps=$s;")
+                    if (p.isNotEmpty()) append("sprop-pps=$p;")
+                }.trimEnd(';')
+            }
             return buildString {
                 append("v=0\r\n")
                 append("o=- 0 0 IN IP4 $host\r\n")
-                append("s=H265 Camera Stream\r\n")
+                append("s=IP Camera Stream\r\n")
                 append("c=IN IP4 0.0.0.0\r\n")
                 append("t=0 0\r\n")
                 append("a=tool:IPCamera RTSP Server\r\n")
                 append("m=video 0 RTP/AVP 96\r\n")
-                append("a=rtpmap:96 H265/90000\r\n")
+                append("a=rtpmap:96 $rtpmap\r\n")
                 append("a=fmtp:96 $fmtp\r\n")
                 append("a=control:$control\r\n")
             }

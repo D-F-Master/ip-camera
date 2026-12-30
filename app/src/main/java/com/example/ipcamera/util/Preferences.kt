@@ -10,7 +10,10 @@ data class CameraConfig(
     val fps: Int,
     val bitrateBps: Int,
     val iFrameIntervalSec: Int,
-    val autoSkipBlackCamera: Boolean
+    val autoSkipBlackCamera: Boolean,
+    val codec: String,
+    val rotation: Int = 0,
+    val mirror: Boolean = false
 )
 
 class Preferences(context: Context) {
@@ -27,6 +30,10 @@ class Preferences(context: Context) {
     var password: String
         get() = sp.getString("password", "123456") ?: "123456"
         set(value) = sp.edit { putString("password", value) }
+
+    var codec: String
+        get() = sp.getString("codec", "h265") ?: "h265"
+        set(value) = sp.edit { putString("codec", value) }
 
     var cameraId: String
         get() = sp.getString("cameraId", "") ?: ""
@@ -56,6 +63,16 @@ class Preferences(context: Context) {
         get() = sp.getBoolean("autoSkipBlackCamera", true)
         set(value) = sp.edit { putBoolean("autoSkipBlackCamera", value) }
 
+    /** 画面旋转角度：0/90/180/270（顺时针）。 */
+    var rotation: Int
+        get() = sp.getInt("rotation", 0)
+        set(value) = sp.edit { putInt("rotation", value) }
+
+    /** 水平镜像。 */
+    var mirror: Boolean
+        get() = sp.getBoolean("mirror", false)
+        set(value) = sp.edit { putBoolean("mirror", value) }
+
     fun cameraConfig(): CameraConfig = CameraConfig(
         cameraId = cameraId,
         width = captureWidth,
@@ -63,25 +80,32 @@ class Preferences(context: Context) {
         fps = fps,
         bitrateBps = bitrateBps,
         iFrameIntervalSec = iFrameIntervalSec,
-        autoSkipBlackCamera = autoSkipBlackCamera
+        autoSkipBlackCamera = autoSkipBlackCamera,
+        codec = codec,
+        rotation = rotation,
+        mirror = mirror
     )
 
     fun saveAll(
         port: Int,
         username: String,
         password: String,
+        codec: String,
         cameraId: String,
         width: Int,
         height: Int,
         fps: Int,
         bitrateBps: Int,
         iFrameIntervalSec: Int,
-        autoSkipBlackCamera: Boolean
+        autoSkipBlackCamera: Boolean,
+        rotation: Int,
+        mirror: Boolean
     ) {
         sp.edit {
             putInt("port", port)
             putString("username", username)
             putString("password", password)
+            putString("codec", codec)
             putString("cameraId", cameraId)
             putInt("captureWidth", width)
             putInt("captureHeight", height)
@@ -89,6 +113,8 @@ class Preferences(context: Context) {
             putInt("bitrateBps", bitrateBps)
             putInt("iFrameIntervalSec", iFrameIntervalSec)
             putBoolean("autoSkipBlackCamera", autoSkipBlackCamera)
+            putInt("rotation", rotation)
+            putBoolean("mirror", mirror)
         }
     }
 }
