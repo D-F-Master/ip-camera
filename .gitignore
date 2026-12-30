@@ -26,3 +26,4 @@ debug.keystore
 # OS
 .DS_Store
 Thumbs.db
+DFM-log/
